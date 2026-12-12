@@ -1,0 +1,29 @@
+name: DevOps CI
+on: [push, pull_request]
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Dependencies
+        run: pip install -r app/requirements.txt pytest ruff
+      - name: Linting
+        run: ruff check app tests
+      - name: Pytest
+        run: python -m pytest -q
+      - name: Docker Build
+        run: docker build -t electronic-journal:ci .
+      - name: Integration smoke test
+        env:
+          DB_PASSWORD: ci-test-only
+        run: |
+          docker compose up -d --build --wait
+          curl --fail http://localhost:8085/health
+          curl --fail -H 'Content-Type: application/json' -d '{"name":"CI Student","subject":"DevOps","grade":90}' http://localhost:8085/api/grades
+          curl --fail http://localhost:8085/api/grades | grep 'CI Student'
+      - name: Cleanup
+        if: always()
+        run: docker compose down -v
