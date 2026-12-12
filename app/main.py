@@ -10,6 +10,9 @@ from psycopg.rows import dict_row
 logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
 
 
+logger = logging.getLogger(__name__)
+
+
 def connect():
     return psycopg.connect(host='db', dbname='university', user='university_user',
                            password=os.environ['DB_PASSWORD'], connect_timeout=3, row_factory=dict_row)
@@ -17,12 +20,12 @@ def connect():
 
 def validate(data):
     if not isinstance(data, dict):
-        raise ValueError('Expected JSON object')
+        raise TypeError('Expected JSON object')
     name = data.get('name', '')
     subject = data.get('subject', '')
     grade = data.get('grade')
     if not isinstance(name, str) or not isinstance(subject, str):
-        raise ValueError('Invalid name or subject')
+        raise TypeError('Invalid name or subject')
     if not name.strip() or not subject.strip() or len(name) > 150 or len(subject) > 100:
         raise ValueError('Name and subject are required')
     if type(grade) is not int or not 0 <= grade <= 100:
@@ -54,7 +57,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self.reply(404, {'error': 'Not found'})
         except psycopg.Error:
-            logging.exception('Database unavailable')
+            logger.exception('Database unavailable')
             self.reply(503, {'error': 'Database unavailable'})
 
     def do_POST(self):
@@ -66,7 +69,7 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length <= 8192:
                 raise ValueError('Invalid request size')
             values = validate(json.loads(self.rfile.read(length)))
-        except (ValueError, UnicodeError) as exc:
+        except (ValueError, TypeError, UnicodeError) as exc:
             self.reply(400, {'error': str(exc)})
             return
         try:
@@ -74,7 +77,7 @@ class Handler(BaseHTTPRequestHandler):
                 row = conn.execute('INSERT INTO grades (name, subject, grade) VALUES (%s, %s, %s) RETURNING id', values).fetchone()
             self.reply(201, row)
         except psycopg.Error:
-            logging.exception('Database write failed')
+            logger.exception('Database write failed')
             self.reply(503, {'error': 'Database unavailable'})
 
 
